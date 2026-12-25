@@ -51,3 +51,7 @@ WW1 third-person dogfighter, Crimson Skies x War Thunder. Clouds are the top pri
 - Camera feel is in `src/sim/feel.ts`: springs that take recoil (`kick` per gun in `guns.ts`), hits, and close passes. Rounds are felt within 14 m, aircraft and enemy rockets within 45 m and only when passing fast, so formation flying is calm. Blur is `engine.smear`, drawn in `post.wgsl`, weakest at the center.
 - Muzzle smoke size is `puff` per gun.
 - When simulating battles without drawing, stub `G.fx.once`, or its list grows without limit.
+
+## Publishing
+- The live copy is https://asapefferman.com/cloud-aces/. From this folder: `npx vite build --base ./ --outDir ../asa-portfolio/dist/cloud-aces --emptyOutDir`, then `wrangler deploy` in `asa-portfolio`.
+- New files can return 404 for a few seconds after a deploy. Model downloads retry for this reason.
