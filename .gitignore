@@ -1,0 +1,11 @@
+node_modules
+dist
+__pycache__/
+
+# Renders and the editable scene that blender/build.sh makes
+blender/out
+blender/*.blend
+blender/*.blend1
+
+# Raw screen recordings
+showcase/*.mp4

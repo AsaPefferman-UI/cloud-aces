@@ -1,0 +1,30 @@
+{
+ "gun_light": {
+  "takes": 8,
+  "dur": 0.24
+ },
+ "gun_quad": {
+  "takes": 8,
+  "dur": 0.26
+ },
+ "gun_mixed": {
+  "takes": 6,
+  "dur": 0.34
+ },
+ "gun_heavy": {
+  "takes": 4,
+  "dur": 0.75
+ },
+ "gun_turret": {
+  "takes": 5,
+  "dur": 0.26
+ },
+ "gun_auto": {
+  "takes": 6,
+  "dur": 0.69998
+ },
+ "gun_cannon": {
+  "takes": 3,
+  "dur": 2.2
+ }
+}
