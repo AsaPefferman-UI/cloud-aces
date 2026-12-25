@@ -15,7 +15,7 @@ I wanted clouds like that in a game, with planes to fly through them and people 
 
 ## The game
 
-Cloud Aces is a third-person WW1 dogfighter that runs in the browser. I wanted a cross between Crimson Skies and War Thunder: easy to fly, but with planes that look and break like real ones. You aim with the mouse, and it's you and five AI wingmen against six others. You can [play it here](https://asapefferman.com/cloud-aces/) on a computer with a mouse, in a current version of Chrome or Edge.
+Cloud Aces is a third-person WW1 dogfighter that runs in the browser. I wanted a cross between Crimson Skies and War Thunder: easy to fly, but with planes that look and break like real ones. You aim with the mouse, and it's you and five AI wingmen against six others. You can [play it here](https://asapefferman.com/cloud-aces/) on a computer with a mouse, in a current version of Chrome or Edge. The [code is on GitHub](https://github.com/AsaPefferman-UI/cloud-aces) too.
 
 There are seven planes, and each one has its own guns. The Fokker D.VII carries two 20 mm cannons. The Albatros has one heavy gun that fires slowly and hits hard. The Camel has four machine guns that overheat fast, and the Bristol has slow-loading rockets and a gunner in the back who picks his own targets.
 
