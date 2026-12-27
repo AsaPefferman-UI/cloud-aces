@@ -14,6 +14,8 @@ import type { Gun } from '../planes/guns';
 import { NEAR_ROUND, Rattle, closest, nearPlane, nearRound } from './feel';
 import { Scarf } from '../planes/scarf';
 import { smooth } from '../util';
+import { FATE_TEXT, decide, type Fate } from './fate';
+import { Wreck } from './wreck';
 const v3 = () => new THREE.Vector3(), A = v3(), B = v3(), C = v3(), D = v3(), GUN = v3(), HIT = v3(), OFF = v3(), REL = v3(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 /** turn a hinged part about its own axis, from the pose it was modelled in */
 const hinge = (o: THREE.Object3D | undefined, axis: THREE.Vector3, a: number) => { if (o) o.quaternion.copy(o.userData.rest).multiply(Q.setFromAxisAngle(axis, a)); };
@@ -23,7 +25,7 @@ export type Order = 'free' | 'attack' | 'cover';
 export const DIFF = { cadet: { name: 'Cadet', skill: [.15, .4], focus: 1, range: 330, cool: 16, dmg: .55 }, veteran: { name: 'Veteran', skill: [.4, .7], focus: 2, range: 430, cool: 11, dmg: .8 }, ace: { name: 'Ace', skill: [.68, .97], focus: 3, range: 520, cool: 7, dmg: 1.05 } };
 export type Difficulty = keyof typeof DIFF;
 export class Plane {
-  body: Body; vis: PlaneVisual; brain: Brain | null = null; hull: number; armor: number; alive = true; respawn = 0; heat = 0; jam = false; trigger = false; gunT = 0; gunI = 0; /** rockets on the rails */ rack = 0; rackT = 0; /** rear gunner: yaw from dead aft, pitch, target */ tyaw = 0; tpitch = 0; tT = 0; tI = 0; tthink = 0; tfoe: Plane | null = null; twait = 0; /** high-G strain, 1 = blacked out */ strain = 0; look = [0, 0]; scarf: Scarf | null = null; stealth = 0; xray = 0; smoke = 0; smokeT = 0; minesLeft = 0; mineT = 0; reveal = 0; kills = 0; deaths = 0; hitFlash = 0; safe = 0; lastHit: Plane | null = null; lastHitT = 0; dying = 0; propA = 0; fxT = 0; carveT = 0; inCloud = false; tips = [new THREE.Vector3(), new THREE.Vector3()]; tipOn = false; seen = new Map<Plane, { t: number; v: boolean }>();
+  body: Body; vis: PlaneVisual; brain: Brain | null = null; hull: number; armor: number; alive = true; respawn = 0; heat = 0; jam = false; trigger = false; gunT = 0; gunI = 0; /** rockets on the rails */ rack = 0; rackT = 0; /** rear gunner: yaw from dead aft, pitch, target */ tyaw = 0; tpitch = 0; tT = 0; tI = 0; tthink = 0; tfoe: Plane | null = null; twait = 0; /** high-G strain, 1 = blacked out */ strain = 0; look = [0, 0]; scarf: Scarf | null = null; stealth = 0; xray = 0; smoke = 0; smokeT = 0; minesLeft = 0; mineT = 0; reveal = 0; kills = 0; deaths = 0; hitFlash = 0; safe = 0; lastHit: Plane | null = null; lastHitT = 0; /** the latest blow: what it struck, with what, and from where */ blow: { part?: Part; gun?: Gun['kind']; from: THREE.Vector3 | null } = { from: null }; dying = 0; propA = 0; fxT = 0; carveT = 0; inCloud = false; tips = [new THREE.Vector3(), new THREE.Vector3()]; tipOn = false; seen = new Map<Plane, { t: number; v: boolean }>();
   stock: Record<Power, number> = { missile: 0, smoke: 0, mine: 0, stealth: 0, xray: 0 };
   ctl: Controls = { aim: new THREE.Vector3(0, 0, -1), throttle: .9, boost: false, roll: 0, yaw: 0 };
   constructor(public g: Game, public spec: Spec, public side: Side, public name: string, public slot: number, public isPlayer: boolean) { this.body = new Body(spec); this.vis = g.models.plane(spec.id); this.hull = spec.hull; this.armor = spec.armor; this.rack = spec.gun.mag ?? 0; const h = this.vis.parts.head; if (h) { this.scarf = new Scarf(h.position.clone().add(new THREE.Vector3(.03, .02, .08)), isPlayer ? 0 : slot + side * 3); this.vis.root.add(this.scarf.mesh); } g.group.add(this.vis.root); }
@@ -34,20 +36,22 @@ interface Mine { p: THREE.Vector3; t: number; by: Plane; obj: THREE.Object3D }
 export interface Opts { plane: PlaneId; diff: Difficulty; perSide: number; tickets: number; seed: number }
 export class Game {
   group = new THREE.Group(); fx = new Particles(); planes: Plane[] = []; player!: Plane; pickups!: Pickups; diff = DIFF.veteran; order: Order = 'free'; playerTarget: Plane | null = null; tickets = [20, 20]; time = 0; over: null | 'victory' | 'defeat' = null;
-  bullets: Bullet[] = []; missiles: Missile[] = []; mines: Mine[] = []; smokeBalls: { p: THREE.Vector3; r: number; life: number }[] = []; feed: { t: number; a: string; as: Side; b: string; bs: Side; how: string }[] = []; msgs: { t: number; text: string; color: string }[] = [];
+  wrecks: Wreck[] = []; lastFate?: Fate; bullets: Bullet[] = []; missiles: Missile[] = []; mines: Mine[] = []; smokeBalls: { p: THREE.Vector3; r: number; life: number }[] = []; feed: { t: number; a: string; as: Side; b: string; bs: Side; how: string }[] = []; msgs: { t: number; text: string; color: string }[] = [];
   stats = { shots: 0, hits: 0, armor: 0 }; hitMark = 0; killMark = 0; shake = 0; rattle = new Rattle(); autopilot = false; onSound: (k: string, p?: THREE.Vector3, v?: number, vel?: THREE.Vector3) => void = () => {}; maxSide = 5; hunted: [boolean, boolean] = [false, false];
   constructor(public engine: Engine, public models: Models, public terrain: Terrain) { engine.scene.add(this.group); }
   sound(k: string, p?: THREE.Vector3, v = 1, vel?: THREE.Vector3) { this.onSound(k, p, v, vel); }
+  private specks = new THREE.Group(); private warm = 0;
   private passed = new WeakMap<object, number>();
   say(text: string, color = '#f3ead6') { this.msgs.push({ t: this.time, text, color }); if (this.msgs.length > 4) this.msgs.shift(); }
   start(o: Opts) {
-    this.engine.scene.remove(this.group); this.group = new THREE.Group(); this.engine.scene.add(this.group); this.planes = []; this.bullets = []; this.missiles = []; this.mines = []; this.smokeBalls = []; this.feed = []; this.msgs = []; this.fx.list = []; this.time = 0; this.over = null; this.order = 'free'; this.playerTarget = null; this.stats = { shots: 0, hits: 0, armor: 0 }; this.rattle.clear(); this.engine.smear.set(0, 0); this.engine.xray = 0; this.engine.rush = this.engine.black = this.engine.red = 0; this.hunted = [false, false];
+    this.engine.scene.remove(this.group); this.group = new THREE.Group(); this.engine.scene.add(this.group); this.planes = []; for (const w of this.wrecks) w.clear(); this.wrecks = []; this.lastFate = undefined; this.bullets = []; this.missiles = []; this.mines = []; this.smokeBalls = []; this.feed = []; this.msgs = []; this.fx.list = []; this.time = 0; this.over = null; this.order = 'free'; this.playerTarget = null; this.stats = { shots: 0, hits: 0, armor: 0 }; this.rattle.clear(); this.engine.smear.set(0, 0); this.engine.xray = 0; this.engine.rush = this.engine.black = this.engine.red = 0; this.hunted = [false, false];
     this.diff = DIFF[o.diff]; this.tickets = [o.tickets, o.tickets]; const ps = ROSTER[o.plane].side, ids: PlaneId[][] = [['camel', 'se5a', 'spad', 'bristol'], ['dr1', 'albatros', 'd7']]; let seed = o.seed * 131;
     for (const side of [0, 1] as Side[]) for (let i = 0; i < o.perSide; i++) {
       const me = side === ps && i === 0, id = me ? o.plane : ids[side][i % ids[side].length], p = new Plane(this, ROSTER[id], side, me ? 'You' : PILOTS[side][i % 10], i, me); const s = this.diff.skill, t = side === ps ? .55 : Math.random(); p.brain = new Brain(p, s[0] + (s[1] - s[0]) * t, seed++); if (me) this.player = p; this.planes.push(p); this.spawn(p, true);
       if (!me) for (const k of POWERS) if (Math.random() < .28) p.stock[k] = 1;
     }
     this.player.stock.missile = 2; this.player.stock.smoke = 1; this.pickups = new Pickups(this, o.seed); this.group.add(this.pickups.group);
+    this.warm = 4; this.specks.clear(); for (const id of new Set(this.planes.map(p => p.spec.id))) this.specks.add(this.models.kit(id).warm()); this.group.add(this.specks);
   }
   spawn(p: Plane, first = false) {
     const s = p.side === 0 ? -1 : 1, z = CENTER + (p.slot - 2.5) * 75 + (first ? 0 : (Math.random() - .5) * 3000), x = CENTER + s * (first ? 1500 : 3000 + Math.random() * 500) - s * (p.slot % 2) * 40; A.set(x, first ? 820 + p.slot * 14 : 750 + Math.random() * 500, z); B.set(-s, 0, 0);
@@ -74,8 +78,8 @@ export class Game {
       this.missiles.push({ p: A.clone(), v: b.vel.clone().addScaledVector(b.fwd, 35), t: 0, by: p, target: t, obj }); this.sound('launch', b.pos); if (t?.isPlayer) this.say('Rocket incoming! Break for cloud', '#ff7a4d');
   }
   lock(p: Plane) { let best: Plane | null = null, bs = .9; for (const e of this.planes) if (e.alive && e.side !== p.side && this.canSee(p, e)) { A.subVectors(e.body.pos, p.body.pos); const d = A.length(); if (d > 1100) continue; const c = A.divideScalar(d).dot(p.body.fwd) - d / 9000; if (c > bs) { bs = c; best = e; } } return best; }
-  damage(p: Plane, n: number, by: Plane | null, how: string, at?: THREE.Vector3, part?: Part) {
-    if (!p.alive || p.dying > 0 || p.safe > 0) return; if (by && !by.isPlayer && p.isPlayer) n *= this.diff.dmg; if (by && !by.isPlayer && !p.isPlayer) n *= .95; const soak = Math.min(p.armor, n * .88); p.armor -= soak; p.hull -= n - soak; p.hitFlash = 1; if (!part && at) { D.subVectors(at, p.body.pos).applyQuaternion(Q2.copy(p.body.q).invert()); part = zone(D.x * .5, D.z, 0, Math.random()); } if (part) this.hurtPart(p, part, n - soak, soak); if (by) { p.lastHit = by; p.lastHitT = this.time; p.brain?.hitBy(by); }
+  damage(p: Plane, n: number, by: Plane | null, how: string, at?: THREE.Vector3, part?: Part, gun?: Gun['kind']) {
+    if (!p.alive || p.dying > 0 || p.safe > 0) return; if (by && !by.isPlayer && p.isPlayer) n *= this.diff.dmg; if (by && !by.isPlayer && !p.isPlayer) n *= .95; const soak = Math.min(p.armor, n * .88); p.armor -= soak; p.hull -= n - soak; p.hitFlash = 1; if (!part && at) { D.subVectors(at, p.body.pos).applyQuaternion(Q2.copy(p.body.q).invert()); part = zone(D.x * .5, D.z, 0, Math.random()); } p.blow.part = part; p.blow.gun = gun; p.blow.from = at ? (p.blow.from ?? new THREE.Vector3()).copy(at) : null; if (part) this.hurtPart(p, part, n - soak, soak); if (by) { p.lastHit = by; p.lastHitT = this.time; p.brain?.hitBy(by); }
     if (by?.isPlayer) { this.hitMark = 1; if (how === 'guns') this.stats.hits++; } if (p.isPlayer) { this.engine.hurt = Math.min(1, this.engine.hurt + n / 40); this.shake = Math.min(1, this.shake + n / 45); if (how !== 'guns' && how !== 'turret') this.sound('hurt'); if (how !== 'lost' && !this.autopilot) this.engine.lens.splash(n, n > soak + 1.5); } else if (at) this.sound('hit', at, .7);
     if (p.hull <= 0) this.kill(p, by ?? (this.time - p.lastHitT < 9 ? p.lastHit : null), how);
   }
@@ -84,23 +88,26 @@ export class Game {
     if (was > .12 && now <= .12) { this.say(k === 'engine' ? 'Engine is dying' : `${PART_NAME[k]} wrecked`, '#ff5b3d'); this.sound('part'); } else if (was > .55 && now <= .55) { this.say(`${PART_NAME[k]} damaged${k === 'engine' ? ': losing power' : k === 'tail' ? ': sluggish controls' : k === 'guns' ? ': firing slower' : ': pulling to that side'}`, '#ffb35c'); this.sound('part'); } void s;
   }
   kill(p: Plane, by: Plane | null, how: string) {
+    const at = p.body.pos, plan = decide({ how, gun: p.blow.gun, part: p.blow.part, parts: p.body.parts, agl: at.y - this.terrain.height(at.x, at.z), last: this.lastFate }, Math.random); this.lastFate = plan.fate;
     p.hull = 0; p.deaths++; this.tickets[p.side] = Math.max(0, this.tickets[p.side] - 1); if (by && by !== p) by.kills++; this.feed.push({ t: this.time, a: by ? by.name : '', as: by ? by.side : p.side, b: p.name, bs: p.side, how }); if (this.feed.length > 5) this.feed.shift();
-    if (by?.isPlayer) { this.killMark = 1; this.say(`${p.name} destroyed. Grab the armor!`, '#ffcf6b'); this.sound('kill'); }
-    this.explode(p.body.pos, 1.5); this.engine.carve(p.body.pos, 85, 9); if (how !== 'ground') this.pickups.drop(p.body.pos); p.alive = false; p.vis.root.visible = false; p.respawn = p.isPlayer ? 5 : 7 + Math.random() * 5; p.smoke = p.stealth = p.xray = 0; if (p.isPlayer) this.engine.xray = 0;
+    if (by?.isPlayer) { this.killMark = 1; this.say(`${p.name} ${FATE_TEXT[plan.fate]}${how === 'ground' ? '' : '. Grab the armor!'}`, '#ffcf6b'); this.sound('kill'); }
+    this.wrecks.push(new Wreck(this, plan, p.spec, p.body, plan.fate === 'burst' ? p.blow.from : null, p)); if (this.wrecks.length > 9) this.wrecks.shift()!.clear(); if (how !== 'ground') this.pickups.drop(p.body.pos); p.alive = false; p.vis.root.visible = false; p.respawn = p.isPlayer ? 5 : 7 + Math.random() * 5; p.smoke = p.stealth = p.xray = 0; if (p.isPlayer) this.engine.xray = 0;
     if (!this.hunted[p.side] && this.tickets[p.side] <= 2 && this.tickets[p.side] > 0) { this.hunted[p.side] = true; if (p.side === this.player.side) this.say('Down to our last two: the enemy knows where we are', '#ff7a4d'); else this.say('Last two enemies are marked on your map', '#8fc7ff'); }
-    // burning wreckage tumbling out of the fireball
-    for (let i = 0; i < 9; i++) { A.set(Math.random() - .5, Math.random() - .3, Math.random() - .5).multiplyScalar(46).addScaledVector(p.body.vel, .55); for (let k = 0; k < 9; k++) this.fx.emit({ p: B.copy(p.body.pos).addScaledVector(A, k * .05), v: C.copy(A).multiplyScalar(1 - k * .05).add(new THREE.Vector3(0, -k, 0)), life: 1.2 + k * .22, size: .9, grow: 3 + k * .6, color: k < 4 ? [.12, .1, .09] : [.2, .19, .18], a: .7, em: k < 5 ? 14 : 0, drag: 1.1 }); }
     if (!this.over && this.tickets[p.side] === 0 && !this.planes.some(q => q.side === p.side && q.alive)) { this.over = p.side === this.player.side ? 'defeat' : 'victory'; this.sound(this.over); }
   }
   explode(p: THREE.Vector3, s: number, key = 'boom') {
     this.engine.flash(p, 150 * s, new THREE.Color(26, 13, 4.5), .55); this.fx.emit({ p, life: .22, size: 26 * s, grow: 40 * s, color: [1, .7, .35], kind: 1, em: 26 }); const n = Math.round(16 * s);
     for (let i = 0; i < n; i++) { A.randomDirection().multiplyScalar(8 + Math.random() * 20 * s); this.fx.emit({ p: B.copy(p).addScaledVector(A, .1), v: A, life: 1.3 + Math.random() * 1.8, size: 3 * s, grow: (10 + Math.random() * 7) * s, color: [.17, .145, .125], a: .82, em: 16, drag: 1.9 }); }
     for (let i = 0; i < 22 * s; i++) { A.randomDirection().multiplyScalar(40 + Math.random() * 80); this.fx.emit({ p, v: A, life: .4 + Math.random() * .7, size: .16, color: [1, .62, .25], kind: 2, em: 30, drag: 1.6, len: 2.4 }); }
-    this.sound(key, p, key === 'boom' ? s : 1); const d = p.distanceTo(this.engine.camera.position); this.shake = Math.min(1, this.shake + clamp(1 - d / 260, 0, 1) * .8 * Math.min(1, s * 1.2));
+    this.sound(key, p, key === 'boom' ? s : 1); this.jolt(p, Math.min(1, s * 1.2));
   }
+  /** shake the view for something violent at p */
+  jolt(p: THREE.Vector3, k: number) { this.shake = Math.min(1, this.shake + clamp(1 - p.distanceTo(this.engine.camera.position) / 260, 0, 1) * .8 * k); }
+  /** the falling remains of a plane, while there are any */
+  wreckOf(p: Plane) { return this.wrecks.findLast(w => w.owner === p && !w.done); }
   private splash(p: THREE.Vector3, r: number, dmg: number, by: Plane, how: string) { for (const q of this.planes) if (q.alive && (q.side !== by.side)) { const d = q.body.pos.distanceTo(p); if (d < r) this.damage(q, dmg * (1 - .6 * d / r), by, how, p); } }
   update(dt: number) {
-    const n = Math.max(1, Math.ceil(dt / (1 / 80))), h = dt / n; for (let i = 0; i < n; i++) this.step(h);
+    const n = Math.max(1, Math.ceil(dt / (1 / 80))), h = dt / n; for (let i = 0; i < n; i++) this.step(h); for (let i = this.wrecks.length - 1; i >= 0; i--) { this.wrecks[i].update(dt, this.engine.camera.position); if (this.wrecks[i].done) this.wrecks.splice(i, 1); }
     this.passes(dt); this.rattle.update(dt); this.engine.smear.multiplyScalar(Math.exp(-dt * 8));
     this.fx.update(dt, this.engine.windVel); this.pickups.update(dt, this.time); this.visuals(dt);
     { const P = this.player, q = P.body.pos, d = P.alive ? this.engine.densityAt(q.x, q.y, q.z) : 0; P.inCloud = d > (P.inCloud ? .1 : .22); { const s = P.alive ? P.strain : 0, neg = P.alive && P.body.gload < -1.7 ? 1 : 0; this.engine.black += ((neg ? 0 : s) - this.engine.black) * damp(9, dt); this.engine.red += (neg * Math.max(.25, s) - this.engine.red) * damp(4, dt); } this.engine.rush += ((P.alive && !P.body.spinning ? P.body.dive : 0) - this.engine.rush) * damp(3, dt); }
@@ -120,7 +127,7 @@ export class Game {
     }
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const s = this.bullets[i], me = this.player; s.life -= dt; A.copy(s.v).multiplyScalar(dt); let dead = s.life <= 0;
-      for (const q of this.planes) { if (dead || !q.alive || q === s.by || q.side === s.by.side) continue; B.subVectors(q.body.pos, s.p); const near = B.lengthSq(); if (near > 2500) continue; C.copy(q.body.vel).multiplyScalar(-dt).add(A); const t = clamp(B.dot(C) / C.lengthSq(), 0, 1), r = (s.by.isPlayer && s.g.kind !== 'turret' ? 3.7 : 3) + s.g.wide; if (B.addScaledVector(C, -t).lengthSq() < r * r) { Q2.copy(q.body.q).invert(); D.copy(B).negate().applyQuaternion(Q2); const dz = C.applyQuaternion(Q2).normalize().z, part = zone(D.x, D.z, dz, Math.random()); HIT.copy(s.p).addScaledVector(A, t); if (q === me && q.safe <= 0 && q.dying <= 0) this.struck(q, part, s.g, B); this.damage(q, s.g.dmg, s.by, s.g.kind === 'turret' ? 'turret' : 'guns', HIT, part); if (s.g.burst) this.explode(HIT, s.g.burst, 'burst'); this.sparks(HIT, q); dead = true; } }
+      for (const q of this.planes) { if (dead || !q.alive || q === s.by || q.side === s.by.side) continue; B.subVectors(q.body.pos, s.p); const near = B.lengthSq(); if (near > 2500) continue; C.copy(q.body.vel).multiplyScalar(-dt).add(A); const t = clamp(B.dot(C) / C.lengthSq(), 0, 1), r = (s.by.isPlayer && s.g.kind !== 'turret' ? 3.7 : 3) + s.g.wide; if (B.addScaledVector(C, -t).lengthSq() < r * r) { Q2.copy(q.body.q).invert(); D.copy(B).negate().applyQuaternion(Q2); const dz = C.applyQuaternion(Q2).normalize().z, part = zone(D.x, D.z, dz, Math.random()); HIT.copy(s.p).addScaledVector(A, t); if (q === me && q.safe <= 0 && q.dying <= 0) this.struck(q, part, s.g, B); this.damage(q, s.g.dmg, s.by, s.g.kind === 'turret' ? 'turret' : 'guns', HIT, part, s.g.kind); if (s.g.burst) this.explode(HIT, s.g.burst, 'burst'); this.sparks(HIT, q); dead = true; } }
       if (!dead && me.alive && s.by !== me) { REL.copy(A).addScaledVector(me.body.vel, -dt); OFF.subVectors(s.p, me.body.pos); const w = closest(OFF.x, OFF.y, OFF.z, REL.x, REL.y, REL.z); if (w.t >= 0 && w.t < 1 && w.d < NEAR_ROUND) { OFF.addScaledVector(REL, w.t); this.whizz(OFF, REL.divideScalar(dt), w.d, s.g); } }
       s.p.add(A); s.v.y -= 6 * dt; if (dead && s.life <= 0 && s.g.kind === 'cannon') this.fx.emit({ p: s.p, v: B.set(0, 1, 0), life: 1.6, size: 1.2, grow: 5, color: [.2, .18, .17], a: .7, em: 5, drag: 2 }); if (!dead && s.p.y < 260 && s.p.y < this.terrain.height(s.p.x, s.p.z)) { dead = true; if (Math.random() < .5) this.fx.emit({ p: s.p, v: B.set(0, 5, 0), life: .8, size: .6, grow: 3, color: [.25, .19, .13], a: .6, drag: 2 }); } if (dead) this.bullets.splice(i, 1);
     }
@@ -199,6 +206,7 @@ export class Game {
     if (p.scarf) { A.copy(b.vel).multiplyScalar(-1).applyQuaternion(Q2); A.z += 14 * b.throttle; B.set(b.rate.x, -b.rate.y, -b.rate.z); C.set(0, -9.8, 0).applyQuaternion(Q2); p.scarf.update(dt, A, B, C); }
   }
   private visuals(dt: number) {
+    if (this.warm > 0) { this.specks.position.copy(this.player.body.pos); if (--this.warm === 0) this.group.remove(this.specks); }
     const cam = this.engine.camera.position, E = this.engine;
     for (const s of this.bullets) if (s.tracer) { A.copy(s.v).normalize().multiplyScalar(s.g.tracer[1]); this.fx.once(s.p, s.g.tracer[0], A, s.by.side === this.player.side ? [1, .72, .3, 1] : [.55, 1, .45, 1], 2, 24); }
     for (const p of this.planes) {

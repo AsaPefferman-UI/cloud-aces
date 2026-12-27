@@ -1,4 +1,4 @@
-# Cloud Aces (status 2026-12-24)
+# Cloud Aces (status 2026-12-27)
 
 WW1 third-person dogfighter, Crimson Skies x War Thunder. Clouds are the top priority.
 
@@ -51,6 +51,14 @@ WW1 third-person dogfighter, Crimson Skies x War Thunder. Clouds are the top pri
 - Camera feel is in `src/sim/feel.ts`: springs that take recoil (`kick` per gun in `guns.ts`), hits, and close passes. Rounds are felt within 14 m, aircraft and enemy rockets within 45 m and only when passing fast, so formation flying is calm. Blur is `engine.smear`, drawn in `post.wgsl`, weakest at the center.
 - Muzzle smoke size is `puff` per gun.
 - When simulating battles without drawing, stub `G.fx.once`, or its list grows without limit.
+
+## Shoot-downs
+- `src/sim/fate.ts` picks how a plane dies from the damage on each part, the last part hit, the weapon and the height: `burst` (rockets, mines, 20/37 mm shells), `torch` (engine), `wing`, `tail`, `ammo` (guns), `pilot` (sound airframe), `crash` (flew into the ground). They mix: a wrecked engine burns whatever else broke. The same death twice in a row is half as likely. The fuel only explodes in mid-air with height to spare.
+- `src/planes/breakup.ts` cuts each plane's own mesh into fuselage, tail, wings, wing tips and propeller at load, with ragged edges. No Blender work is needed for a new plane.
+- `src/sim/wreck.ts` flies the pieces. Fall speeds are in `FALL`. Steep hits explode, shallow ones bounce and tear apart, river hits splash and sink. At most 9 wrecks exist at once, and their pieces are reused (`Kit.free`).
+- The dead player's camera follows their own wreck from the side. The armor parachute opens 1.1 s after the kill so it does not hide the blast.
+- `Game.start` draws a speck with every wreck material so the first kill does not stutter.
+- Measured (RTX 5080, 1600x900, ultra): about 4 ms per frame, under 8 ms in the frames after a kill. Occasional longer frames in a hidden browser pane also appear without kills.
 
 ## Publishing
 - The live copy is https://asapefferman.com/cloud-aces/. From this folder: `npx vite build --base ./ --outDir ../asa-portfolio/dist/cloud-aces --emptyOutDir`, then `wrangler deploy` in `asa-portfolio`.

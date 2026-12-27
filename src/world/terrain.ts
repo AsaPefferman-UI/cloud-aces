@@ -94,6 +94,10 @@ export class Terrain {
     return lerp(Math.max(h, 6), -3, 1 - smooth(60, 520, rv));
   }
   private at(x: number, z: number, c: number) { const o = CENTER - SIZE / 2, i = clamp(((x - o) / SIZE * M) | 0, 0, M - 1), j = clamp(((z - o) / SIZE * M) | 0, 0, M - 1); return this.mask[(j * M + i) * 4 + c] / 255; }
+  /** open water, as painted */
+  water(x: number, z: number) { return this.at(x, z, 2) > .5; }
+  /** 1 in the middle of no man's land */
+  mud(x: number, z: number) { return this.at(x, z, 1); }
   height(x: number, z: number) {
     const o = CENTER - SIZE / 2, fx = clamp((x - o) / SIZE * N, 0, N - .001), fz = clamp((z - o) / SIZE * N, 0, N - .001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, H = this.H, a = j * (N + 1) + i;
     return lerp(lerp(H[a], H[a + 1], u), lerp(H[a + N + 1], H[a + N + 2], u), v);

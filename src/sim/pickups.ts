@@ -20,7 +20,8 @@ export class Pickups {
   private model(name: string, scale: number) { const o = new THREE.Group(), m = this.g.models.prop(name).clone(); m.position.set(0, 0, 0); m.scale.setScalar(scale); m.castShadow = true; o.add(m); this.group.add(o); return o; }
   private add(kind: 'station' | 'power', home: THREE.Vector3, drift: boolean) { const p: Pickup = { kind, pos: home.clone(), home, drift, obj: new THREE.Group(), live: true, timer: 0, age: 0, spin: Math.random() * 6 }; if (kind === 'station') p.obj = this.model('float_armor', 3); this.list.push(p); if (kind === 'power') this.roll(p); }
   private roll(p: Pickup) { this.group.remove(p.obj); p.power = POWERS[Math.floor(this.rnd() * POWERS.length)]; p.obj = this.model(POWER_INFO[p.power].model, p.power === 'mine' ? 3 : p.power === 'missile' ? 5 : 4.5); }
-  drop(pos: THREE.Vector3) { this.list.push({ kind: 'drop', pos: pos.clone(), home: pos.clone(), drift: false, obj: this.model('drop_armor', 2.6), live: true, timer: 0, age: 0, spin: 0 }); }
+  /** armor from a downed plane; the parachute opens once the blast has cleared */
+  drop(pos: THREE.Vector3) { this.list.push({ kind: 'drop', pos: pos.clone(), home: pos.clone(), drift: false, obj: this.model('drop_armor', 2.6), live: false, timer: 1.1, age: 0, spin: 0 }); }
   nearestArmor(p: THREE.Vector3, max: number) { let b: THREE.Vector3 | null = null; for (const q of this.list) if (q.live && q.kind !== 'power') { const d = q.pos.distanceTo(p); if (d < max) { max = d; b = q.pos; } } return b; }
   update(dt: number, t: number) {
     const g = this.g, W = g.engine.wind;
